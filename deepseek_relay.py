@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import os, sys, json
 
-UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net/v1").rstrip("/")
+UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net").rstrip("/")
 API_KEY = os.environ.get("PANGGIL_KEY", "")
 PORT = int(os.environ.get("LISTEN_PORT", "8080"))
 
