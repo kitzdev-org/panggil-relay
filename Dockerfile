@@ -1,4 +1,5 @@
 FROM python:3-slim
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 ENV DEEPSEEK_API_KEY=""
 ENV LISTEN_PORT=8080
 ENV UPSTREAM=https://api.deepseek.com/v1
