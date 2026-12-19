@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""DeepSeek relay: OpenAI-compatible reverse proxy.
+"""Panggil relay: OpenAI-compatible reverse proxy ke panggil.net/v1.
 
 Terima permintaan OpenAI-format (chat/completions, models) dari klien
-(seperti 9router) dan mentransfer ke DeepSeek API. Tanpa dependensi eksternal
+(seperti 9router) dan mentransfer ke panggil.net/v1. Tanpa dependensi eksternal
 (stdlib only).
 
 Env:
-  DEEPSEEK_API_KEY  kunci DeepSeek (wajib)
-  LISTEN_PORT       port yang diwakili (default 8080)
-  UPSTREAM          base upstream (default https://api.deepseek.com/v1)
+  PANGGIL_KEY   kunci panggil.net (wajib)
+  LISTEN_PORT   port yang diwakili (default 8080)
+  UPSTREAM      base upstream (default https://panggil.net/v1)
 
 Contoh jalankan:
-  DEEPSEEK_API_KEY=pg_live_... python3 deepseek_relay.py
+  PANGGIL_KEY=pg_live_... python3 deepseek_relay.py
   9router -> http://<host>:8080/v1/chat/completions
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,8 +19,8 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import os, sys, json
 
-UPSTREAM = os.environ.get("UPSTREAM", "https://api.deepseek.com/v1").rstrip("/")
-API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
+UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net/v1").rstrip("/")
+API_KEY = os.environ.get("PANGGIL_KEY", "")
 PORT = int(os.environ.get("LISTEN_PORT", "8080"))
 
 HOP_BY_HOP = {
@@ -45,7 +45,7 @@ class Relay(BaseHTTPRequestHandler):
 
     def _forward(self, method, path):
         if not API_KEY:
-            self._json(500, {"error": "DEEPSEEK_API_KEY belum diatur di server relay"})
+            self._json(500, {"error": "PANGGIL_KEY belum diatur di server relay"})
             return
         url = UPSTREAM + path
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -100,5 +100,5 @@ class Relay(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if not API_KEY:
-        print("PERINGATAN: DEEPSEEK_API_KEY kosong — semua permintaan akan ditolak 500", file=sys.stderr)
+        print("PERINGATAN: PANGGIL_KEY kosong — semua permintaan akan ditolak 500", file=sys.stderr)
     ThreadingHTTPServer(("0.0.0.0", PORT), Relay).serve_forever()
