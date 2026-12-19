@@ -86,22 +86,14 @@ class Relay(BaseHTTPRequestHandler):
     def do_GET(self):
         path_only = self.path.split("?")[0].rstrip("/")
         import sys
-        sys.stderr.write(f"DEBUG: path='{self.path}' path_only='{path_only}'\n")
-        if path_only.startswith("/v1/"):
-            self._forward("GET", path_only)
-        elif path_only == "":
-            self._json(200, {"status": "ok", "service": "panggil-net-relay"})
-        else:
-            self._json(404, {"error": "not found"})
+        sys.stderr.write(f"DEBUG: path={repr(self.path)} path_only={repr(path_only)}\n")
+        self._forward("GET", self.path)
 
     def do_POST(self):
         path_only = self.path.split("?")[0].rstrip("/")
         import sys
-        sys.stderr.write(f"DEBUG: path='{self.path}' path_only='{path_only}'\n")
-        if path_only.startswith("/v1/"):
-            self._forward("POST", path_only)
-        else:
-            self._json(404, {"error": "not found"})
+        sys.stderr.write(f"DEBUG: path={repr(self.path)} path_only={repr(path_only)}\n")
+        self._forward("POST", self.path)
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s - - [%s] %s\n" % (self.address_string(), self.log_date_time_string(), fmt % args))
