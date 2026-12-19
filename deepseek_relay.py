@@ -85,6 +85,8 @@ class Relay(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path_only = self.path.split("?")[0].rstrip("/")
+        import sys
+        sys.stderr.write(f"DEBUG: path='{self.path}' path_only='{path_only}'\n")
         if path_only.startswith("/v1/models"):
             self._forward("GET", "/v1/models")
         elif path_only == "":
