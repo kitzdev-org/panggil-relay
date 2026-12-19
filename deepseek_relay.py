@@ -85,7 +85,7 @@ class Relay(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path_only = self.path.split("?")[0].rstrip("/")
-        if path_only == "/v1/models":
+        if path_only.startswith("/v1/models"):
             self._forward("GET", "/v1/models")
         elif path_only == "":
             self._json(200, {"status": "ok", "service": "panggil-net-relay"})
@@ -94,7 +94,7 @@ class Relay(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path_only = self.path.split("?")[0].rstrip("/")
-        if path_only == "/v1/chat/completions":
+        if path_only.startswith("/v1/chat/completions"):
             self._forward("POST", "/v1/chat/completions")
         else:
             self._json(404, {"error": "not found"})
