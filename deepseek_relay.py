@@ -8,7 +8,7 @@ Terima permintaan OpenAI-format (chat/completions, models) dari klien
 Env:
   PANGGIL_KEY   kunci panggil.net (wajib)
   LISTEN_PORT   port yang diwakili (default 8080)
-  UPSTREAM      base upstream (default https://panggil.net/v1)
+  UPSTREAM      base upstream (default https://panggil.net)
 
 Contoh jalankan:
   PANGGIL_KEY=pg_live_... python3 deepseek_relay.py
@@ -48,14 +48,22 @@ class Relay(BaseHTTPRequestHandler):
         if not API_KEY:
             self._json(500, {"error": "PANGGIL_KEY belum diatur di server relay"})
             return
-        url = UPSTREAM.rstrip("/") + path.lstrip("/")
+        url = UPSTREAM.rstrip("/") + path
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         req = Request(url, data=body or None, method=method, headers=upstream_headers(self.headers))
-        try:
-            ssl_ctx = ssl.create_default_context()
+        ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
         ssl_ctx.verify_mode = ssl.CERT_NONE
-        resp = urlopen(req, timeout=120, context=ssl_ctx)
+        try:
+            resp = urlopen(req, timeout=120, context=ssl_ctx)
+            data = resp.read()
+            self.send_response(resp.status)
+            for k, v in resp.headers.items():
+                if k.lower() not in HOP_BY_HOP:
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+            return
         except HTTPError as e:
             data = e.read()
             self.send_response(e.code)
@@ -68,16 +76,6 @@ class Relay(BaseHTTPRequestHandler):
         except URLError as e:
             self._json(502, {"error": "upstream gagal tercapai", "detail": str(e)})
             return
-        self.send_response(resp.status)
-        for k, v in resp.headers.items():
-            if k.lower() not in HOP_BY_HOP:
-                self.send_header(k, v)
-        self.end_headers()
-        while True:
-            chunk = resp.read(65536)
-            if not chunk:
-                break
-            self.wfile.write(chunk)
 
     def _json(self, code, obj):
         raw = json.dumps(obj).encode()
@@ -93,7 +91,7 @@ class Relay(BaseHTTPRequestHandler):
         sys.stderr.write(f"DEBUG: path={repr(self.path)} path_only={repr(path_only)}\n")
         if path_only == "":
             self._json(200, {"status": "ok", "service": "panggil-net-relay"})
-        elif path_only.startswith("/v1/"):
+        elif path_only.startswith("/v1"):
             self._forward("GET", self.path)
         else:
             self._json(404, {"error": "not found"})
@@ -102,7 +100,7 @@ class Relay(BaseHTTPRequestHandler):
         path_only = self.path.split("?")[0].rstrip("/")
         import sys
         sys.stderr.write(f"DEBUG: path={repr(self.path)} path_only={repr(path_only)}\n")
-        if path_only.startswith("/v1/"):
+        if path_only.startswith("/v1"):
             self._forward("POST", self.path)
         else:
             self._json(404, {"error": "not found"})
