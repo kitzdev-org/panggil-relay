@@ -47,7 +47,7 @@ class Relay(BaseHTTPRequestHandler):
         if not API_KEY:
             self._json(500, {"error": "PANGGIL_KEY belum diatur di server relay"})
             return
-        url = UPSTREAM + path
+        url = UPSTREAM.rstrip("/") + path.lstrip("/")
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         req = Request(url, data=body or None, method=method, headers=upstream_headers(self.headers))
         try:
