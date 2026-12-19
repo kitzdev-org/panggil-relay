@@ -56,13 +56,16 @@ class Relay(BaseHTTPRequestHandler):
         ssl_ctx.verify_mode = ssl.CERT_NONE
         try:
             resp = urlopen(req, timeout=120, context=ssl_ctx)
-            data = resp.read()
             self.send_response(resp.status)
             for k, v in resp.headers.items():
                 if k.lower() not in HOP_BY_HOP:
                     self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(data)
+            while True:
+                chunk = resp.read(8192)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
             return
         except HTTPError as e:
             data = e.read()
