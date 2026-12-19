@@ -17,7 +17,7 @@ Contoh jalankan:
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
-import os, sys, json
+import os, sys, json, ssl
 
 UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net").rstrip("/")
 API_KEY = os.environ.get("PANGGIL_KEY", "")
@@ -52,7 +52,10 @@ class Relay(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         req = Request(url, data=body or None, method=method, headers=upstream_headers(self.headers))
         try:
-            resp = urlopen(req, timeout=120)
+            ssl_ctx = ssl.create_default_context()
+        ssl_ctx.check_hostname = False
+        ssl_ctx.verify_mode = ssl.CERT_NONE
+        resp = urlopen(req, timeout=120, context=ssl_ctx)
         except HTTPError as e:
             data = e.read()
             self.send_response(e.code)
