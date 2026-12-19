@@ -84,13 +84,17 @@ class Relay(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        if self.path == "/v1/models":
+        path_only = self.path.split("?")[0].rstrip("/")
+        if path_only == "/v1/models":
             self._forward("GET", "/v1/models")
+        elif path_only == "":
+            self._json(200, {"status": "ok", "service": "panggil-net-relay"})
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path == "/v1/chat/completions":
+        path_only = self.path.split("?")[0].rstrip("/")
+        if path_only == "/v1/chat/completions":
             self._forward("POST", "/v1/chat/completions")
         else:
             self._json(404, {"error": "not found"})
