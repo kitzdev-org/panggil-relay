@@ -75,16 +75,14 @@ class Relay(BaseHTTPRequestHandler):
         ssl_ctx.verify_mode = ssl.CERT_NONE
         try:
             resp = urlopen(req, timeout=120, context=ssl_ctx)
+            data = resp.read()  # urlopen de-chunks; full body in memory
             self.send_response(resp.status)
             for k, v in resp.headers.items():
-                if k.lower() not in HOP_BY_HOP:
+                if k.lower() not in HOP_BY_HOP and k.lower() != "content-length":
                     self.send_header(k, v)
+            self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            while True:
-                chunk = resp.read(8192)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
+            self.wfile.write(data)
             return
         except HTTPError as e:
             data = e.read()
