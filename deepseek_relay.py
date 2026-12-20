@@ -168,6 +168,27 @@ class Relay(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path_only = self.path.split("?")[0].rstrip("/")
+        if path_only == "/v1/latency/stats":
+            if not self._check_client_key():
+                return
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                cur = conn.cursor()
+                cur.execute("SELECT count(*), avg(upstream_latency_ms), avg(relay_latency_ms), avg(total_latency_ms), min(total_latency_ms), max(total_latency_ms) FROM (SELECT upstream_latency_ms, relay_latency_ms, total_latency_ms FROM requests ORDER BY id DESC LIMIT 50)")
+                row = cur.fetchone()
+                conn.close()
+                stats = {
+                    "count": row[0] or 0,
+                    "avg_upstream_ms": round(row[1], 2) if row[1] else 0,
+                    "avg_relay_ms": round(row[2], 2) if row[2] else 0,
+                    "avg_total_ms": round(row[3], 2) if row[3] else 0,
+                    "min_total_ms": round(row[4], 2) if row[4] else 0,
+                    "max_total_ms": round(row[5], 2) if row[5] else 0,
+                }
+                self._json(200, stats)
+            except Exception as e:
+                self._json(500, {"error": str(e)})
+            return
         if path_only == "/v1/latency":
             if not self._check_client_key():
                 return
