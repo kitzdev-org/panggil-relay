@@ -19,12 +19,32 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import hmac
-import os, sys, json, ssl, time
+import os, sys, json, ssl, time, sqlite3
 
 UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net").rstrip("/")
 API_KEY = os.environ.get("PANGGIL_KEY", "")
 CLIENT_KEYS = [k.strip() for k in os.environ.get("CLIENT_KEYS", "").split(",") if k.strip()]
 PORT = int(os.environ.get("LISTEN_PORT", "8080"))
+
+# SQLite latency persistence (best-effort)
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "latency.db")
+try:
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("""CREATE TABLE IF NOT EXISTS requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp REAL NOT NULL,
+        method TEXT NOT NULL,
+        path TEXT NOT NULL,
+        upstream_latency_ms REAL NOT NULL,
+        relay_latency_ms REAL NOT NULL,
+        total_latency_ms REAL NOT NULL,
+        client_key TEXT
+    )""")
+    conn.commit()
+    conn.close()
+except Exception:
+    pass
 
 HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -92,6 +112,15 @@ class Relay(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             print(f"[LATENCY] {method} {path} status={resp.status} upstream={up_ms:.1f}ms relay={relay_ms:.1f}ms total={total_ms:.1f}ms", file=sys.stderr, flush=True)
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                cur = conn.cursor()
+                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                            (time.time(), method, path, up_ms, relay_ms, total_ms))
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
             return
         except HTTPError as e:
             data = e.read()
@@ -109,6 +138,15 @@ class Relay(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             print(f"[LATENCY] {method} {path} status={e.code} upstream={up_ms:.1f}ms relay={relay_ms:.1f}ms total={total_ms:.1f}ms", file=sys.stderr, flush=True)
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                cur = conn.cursor()
+                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                            (time.time(), method, path, up_ms, relay_ms, total_ms))
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
             return
         except URLError as e:
             up_ms = (time.monotonic() - t_up_start) * 1000
@@ -130,6 +168,20 @@ class Relay(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path_only = self.path.split("?")[0].rstrip("/")
+        if path_only == "/v1/latency":
+            if not self._check_client_key():
+                return
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                conn.row_factory = sqlite3.Row
+                cur = conn.cursor()
+                cur.execute("SELECT timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms FROM requests ORDER BY id DESC LIMIT 50")
+                rows = [dict(r) for r in cur.fetchall()]
+                conn.close()
+                self._json(200, {"recent_requests": rows})
+            except Exception as e:
+                self._json(500, {"error": str(e)})
+            return
         if self._is_health(path_only):
             self._json(200, {"status": "ok", "service": "panggil-net-relay"})
             return
