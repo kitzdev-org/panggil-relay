@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import hmac
-import os, sys, json, ssl
+import os, sys, json, ssl, time
 
 UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net").rstrip("/")
 API_KEY = os.environ.get("PANGGIL_KEY", "")
@@ -67,33 +67,53 @@ class Relay(BaseHTTPRequestHandler):
         if not API_KEY:
             self._json(500, {"error": "PANGGIL_KEY belum diatur di server relay"})
             return
+        t0 = time.monotonic()
         url = UPSTREAM.rstrip("/") + path
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         req = Request(url, data=body or None, method=method, headers=upstream_headers(self.headers))
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
         ssl_ctx.verify_mode = ssl.CERT_NONE
+        t_up_start = time.monotonic()
         try:
             resp = urlopen(req, timeout=120, context=ssl_ctx)
             data = resp.read()  # urlopen de-chunks; full body in memory
+            up_ms = (time.monotonic() - t_up_start) * 1000
+            total_ms = (time.monotonic() - t0) * 1000
+            relay_ms = total_ms - up_ms
             self.send_response(resp.status)
             for k, v in resp.headers.items():
                 if k.lower() not in HOP_BY_HOP and k.lower() != "content-length":
                     self.send_header(k, v)
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Upstream-Latency-Ms", f"{up_ms:.1f}")
+            self.send_header("X-Relay-Latency-Ms", f"{relay_ms:.1f}")
+            self.send_header("X-Total-Latency-Ms", f"{total_ms:.1f}")
             self.end_headers()
             self.wfile.write(data)
+            print(f"[LATENCY] {method} {path} status={resp.status} upstream={up_ms:.1f}ms relay={relay_ms:.1f}ms total={total_ms:.1f}ms", file=sys.stderr, flush=True)
             return
         except HTTPError as e:
             data = e.read()
+            up_ms = (time.monotonic() - t_up_start) * 1000
+            total_ms = (time.monotonic() - t0) * 1000
+            relay_ms = total_ms - up_ms
             self.send_response(e.code)
             for k, v in e.headers.items():
-                if k.lower() not in HOP_BY_HOP:
+                if k.lower() not in HOP_BY_HOP and k.lower() != "content-length":
                     self.send_header(k, v)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Upstream-Latency-Ms", f"{up_ms:.1f}")
+            self.send_header("X-Relay-Latency-Ms", f"{relay_ms:.1f}")
+            self.send_header("X-Total-Latency-Ms", f"{total_ms:.1f}")
             self.end_headers()
             self.wfile.write(data)
+            print(f"[LATENCY] {method} {path} status={e.code} upstream={up_ms:.1f}ms relay={relay_ms:.1f}ms total={total_ms:.1f}ms", file=sys.stderr, flush=True)
             return
         except URLError as e:
+            up_ms = (time.monotonic() - t_up_start) * 1000
+            total_ms = (time.monotonic() - t0) * 1000
+            print(f"[LATENCY] {method} {path} status=502 upstream={up_ms:.1f}ms total={total_ms:.1f}ms err={e}", file=sys.stderr, flush=True)
             self._json(502, {"error": "upstream gagal tercapai", "detail": str(e)})
             return
 
