@@ -19,7 +19,7 @@ env:
   REGISTRY_IMAGE: ghcr.io/kitzdev-org/panggil-net-relay
   COOLIFY_URL: https://coolify.kitzdev.com
   COOLIFY_APPLICATION_UUID: uqdqp6aw9lsgqf7vbijmx7d3
-  HEALTH_URL: https://panggil-net-relay.kitzdev.com/v1/models
+  HEALTH_URL: https://panggil-net-relay.kitzdev.com/healthz
 
 jobs:
   publish:

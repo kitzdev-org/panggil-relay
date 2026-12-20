@@ -6,21 +6,24 @@ Terima permintaan OpenAI-format (chat/completions, models) dari klien
 (stdlib only).
 
 Env:
-  PANGGIL_KEY   kunci panggil.net (wajib)
+  PANGGIL_KEY   kunci panggil.net upstream (wajib)
+  CLIENT_KEYS   kunci klien (dipisah koma), wajib untuk /v1/*
+                contoh: CLIENT_KEYS=key1,key2
   LISTEN_PORT   port yang diwakili (default 8080)
   UPSTREAM      base upstream (default https://panggil.net)
 
-Contoh jalankan:
-  PANGGIL_KEY=pg_live_... python3 deepseek_relay.py
-  9router -> http://<host>:8080/v1/chat/completions
+/healthz dan / terbuka (untuk health check CI). /v1/* butuh header
+Authorization: Bearer <salah satu CLIENT_KEYS>.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+import hmac
 import os, sys, json, ssl
 
 UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net").rstrip("/")
 API_KEY = os.environ.get("PANGGIL_KEY", "")
+CLIENT_KEYS = [k.strip() for k in os.environ.get("CLIENT_KEYS", "").split(",") if k.strip()]
 PORT = int(os.environ.get("LISTEN_PORT", "8080"))
 
 HOP_BY_HOP = {
@@ -43,6 +46,22 @@ def upstream_headers(incoming):
 
 class Relay(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def _check_client_key(self):
+        if not CLIENT_KEYS:
+            self._json(401, {"error": "CLIENT_KEYS belum diatur di server relay"})
+            return False
+        auth = self.headers.get("Authorization", "")
+        parts = auth.split(None, 1)
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            self._json(401, {"error": "Bearer token diperlukan"})
+            return False
+        token = parts[1].strip()
+        for k in CLIENT_KEYS:
+            if hmac.compare_digest(token, k):
+                return True
+        self._json(401, {"error": "client key tidak valid"})
+        return False
 
     def _forward(self, method, path):
         if not API_KEY:
@@ -88,22 +107,29 @@ class Relay(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _is_health(self, path_only):
+        return path_only in ("", "/healthz")
+
     def do_GET(self):
         path_only = self.path.split("?")[0].rstrip("/")
-        import sys
-        sys.stderr.write(f"DEBUG: path={repr(self.path)} path_only={repr(path_only)}\n")
-        if path_only == "":
+        if self._is_health(path_only):
             self._json(200, {"status": "ok", "service": "panggil-net-relay"})
-        elif path_only.startswith("/v1"):
+            return
+        if path_only.startswith("/v1"):
+            if not self._check_client_key():
+                return
             self._forward("GET", self.path)
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
         path_only = self.path.split("?")[0].rstrip("/")
-        import sys
-        sys.stderr.write(f"DEBUG: path={repr(self.path)} path_only={repr(path_only)}\n")
+        if self._is_health(path_only):
+            self._json(200, {"status": "ok", "service": "panggil-net-relay"})
+            return
         if path_only.startswith("/v1"):
+            if not self._check_client_key():
+                return
             self._forward("POST", self.path)
         else:
             self._json(404, {"error": "not found"})
@@ -113,5 +139,7 @@ class Relay(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if not API_KEY:
-        print("PERINGATAN: PANGGIL_KEY kosong — semua permintaan akan ditolak 500", file=sys.stderr)
+        print("PERINGATAN: PANGGIL_KEY kosong — /v1/* akan ditolak 500", file=sys.stderr)
+    if not CLIENT_KEYS:
+        print("PERINGATAN: CLIENT_KEYS kosong — /v1/* akan ditolak 401", file=sys.stderr)
     ThreadingHTTPServer(("0.0.0.0", PORT), Relay).serve_forever()
