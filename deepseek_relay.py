@@ -159,15 +159,32 @@ class Relay(BaseHTTPRequestHandler):
             self.send_header("X-Total-Latency-Ms", f"{total_ms:.1f}")
             self.end_headers()
             self.wfile.write(data)
-            print(f"[LATENCY] {method} {path} status={e.code} upstream={up_ms:.1f}ms relay={relay_ms:.1f}ms total={total_ms:.1f}ms", file=sys.stderr, flush=True)
+            print(
+                f"[LATENCY] {method} {path} status={e.code} upstream={up_ms:.1f}ms "
+                f"relay={relay_ms:.1f}ms total={total_ms:.1f}ms",
+                file=sys.stderr, flush=True)
+            # ---- INSERT EVEN FOR ERROR STATUS (400, 401, 500, …) ----
             try:
                 conn = sqlite3.connect(DB_PATH)
+                # Ensure status column exists
+                try:
+                    cur = conn.cursor()
+                    cur.execute("ALTER TABLE requests ADD COLUMN status INTEGER")
+                    conn.commit()
+                except Exception:
+                    pass  # column may already exist
                 cur = conn.cursor()
-                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?)",
-                            (time.time(), method, path, up_ms, relay_ms, total_ms))
+                cur.execute(
+                    "INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms, client_key, status) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (time.time(), method, path, up_ms, relay_ms, total_ms,
+                     getattr(self, 'client_key', None), e.code)
+                )
                 conn.commit()
                 # Keep only last 50 rows
-                conn.execute("DELETE FROM requests ORDER BY id ASC LIMIT (SELECT count(*) - 50 FROM requests)")
+                conn.execute(
+                    "DELETE FROM requests ORDER BY id ASC LIMIT (SELECT count(*) - 50 FROM requests)"
+                )
                 conn.commit()
                 conn.close()
             except Exception:
