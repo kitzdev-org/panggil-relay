@@ -20,6 +20,10 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import hmac
 import os, sys, json, ssl, time, sqlite3
+import logging
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
+log = logging.getLogger("panggil-relay")
 
 UPSTREAM = os.environ.get("UPSTREAM", "https://panggil.net").rstrip("/")
 API_KEY = os.environ.get("PANGGIL_KEY", "")
@@ -91,16 +95,7 @@ class Relay(BaseHTTPRequestHandler):
             return
         t0 = time.monotonic()
         url = UPSTREAM.rstrip("/") + path
-        def _snip(b):
-            s = b.decode("utf-8", errors="replace")
-            return s if len(s) <= 1600 else f"{s[:800]}...{s[-800:]}"
-
         accepted_body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        print(
-            f"[DEBUG_ACCEPTED] method={method} path={path} cl={self.headers.get('Content-Length')} "
-            f"len={len(accepted_body)} body={_snip(accepted_body)}",
-            file=sys.stderr, flush=True,
-        )
         raw_body = accepted_body
         if accepted_body:
             try:
@@ -120,11 +115,6 @@ class Relay(BaseHTTPRequestHandler):
                     default_model = "deepseek-v4.1-flash-1214-thinking" if has_thinking else "deepseek-v4.1-flash-1214"
                     body_obj["model"] = default_model
                 raw_body = json.dumps(body_obj, ensure_ascii=False).encode()
-        print(
-            f"[DEBUG_SENT] method={method} path={path} len={len(raw_body)} "
-            f"body={_snip(raw_body)}",
-            file=sys.stderr, flush=True,
-        )
         req = Request(url, data=raw_body or None, method=method, headers=upstream_headers(self.headers))
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
@@ -161,19 +151,7 @@ class Relay(BaseHTTPRequestHandler):
             self.send_header("X-Total-Latency-Ms", f"{total_ms:.1f}")
             self.end_headers()
             self.wfile.write(data)
-            print(f"[LATENCY] {method} {path} status={resp.status} upstream={up_ms:.1f}ms relay={relay_ms:.1f}ms total={total_ms:.1f}ms", file=sys.stderr, flush=True)
-            try:
-                conn = sqlite3.connect(DB_PATH)
-                cur = conn.cursor()
-                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?)",
-                            (time.time(), method, path, up_ms, relay_ms, total_ms))
-                conn.commit()
-                # Keep only last 50 rows
-                conn.execute("DELETE FROM requests ORDER BY id ASC LIMIT (SELECT count(*) - 50 FROM requests)")
-                conn.commit()
-                conn.close()
-            except Exception:
-                pass
+            log.info(f"[LATENCY] {method} {path} status={resp.status} upstream={up_ms:.1f}ms relay={relay_ms:.1f}ms total={total_ms:.1f}ms")
             return
         except HTTPError as e:
             data = e.read()
@@ -182,7 +160,7 @@ class Relay(BaseHTTPRequestHandler):
                 err_snippet = data[:500].decode('utf-8', errors='ignore')
             except Exception:
                 err_snippet = str(data[:200])
-            print(f"[UPSTREAM_ERROR] {method} {path} status={e.code} body={err_snippet}", file=sys.stderr, flush=True)
+            (log.warning if e.code < 500 else log.error)(f"[UPSTREAM_ERROR] {method} {path} status={e.code} body={err_snippet}")
 
             up_ms = (time.monotonic() - t_up_start) * 1000
             total_ms = (time.monotonic() - t0) * 1000
@@ -197,10 +175,9 @@ class Relay(BaseHTTPRequestHandler):
             self.send_header("X-Total-Latency-Ms", f"{total_ms:.1f}")
             self.end_headers()
             self.wfile.write(data)
-            print(
+            (log.warning if e.code < 500 else log.error)(
                 f"[LATENCY] {method} {path} status={e.code} upstream={up_ms:.1f}ms "
-                f"relay={relay_ms:.1f}ms total={total_ms:.1f}ms",
-                file=sys.stderr, flush=True)
+                f"relay={relay_ms:.1f}ms total={total_ms:.1f}ms")
             # ---- INSERT EVEN FOR ERROR STATUS (400, 401, 500, …) ----
             try:
                 conn = sqlite3.connect(DB_PATH)
@@ -231,7 +208,7 @@ class Relay(BaseHTTPRequestHandler):
         except URLError as e:
             up_ms = (time.monotonic() - t_up_start) * 1000
             total_ms = (time.monotonic() - t0) * 1000
-            print(f"[LATENCY] {method} {path} status=502 upstream={up_ms:.1f}ms total={total_ms:.1f}ms err={e}", file=sys.stderr, flush=True)
+            log.error(f"[LATENCY] {method} {path} status=502 upstream={up_ms:.1f}ms total={total_ms:.1f}ms err={e}")
             self._json(502, {"error": "upstream gagal tercapai", "detail": str(e)})
             return
 
@@ -288,9 +265,7 @@ class Relay(BaseHTTPRequestHandler):
             return
         if path_only.startswith("/v1"):
             if not self._check_client_key():
-                print(
-                    f"[LATENCY] GET {path_only} status=401 unauthorized",
-                    file=sys.stderr, flush=True)
+                log.warning(f"[LATENCY] GET {path_only} status=401 unauthorized")
                 return
             self._forward("GET", self.path)
         else:
@@ -303,9 +278,7 @@ class Relay(BaseHTTPRequestHandler):
             return
         if path_only.startswith("/v1"):
             if not self._check_client_key():
-                print(
-                    f"[LATENCY] POST {path_only} status=401 unauthorized",
-                    file=sys.stderr, flush=True)
+                log.warning(f"[LATENCY] POST {path_only} status=401 unauthorized")
                 return
             self._forward("POST", self.path)
         else:
@@ -317,7 +290,7 @@ class Relay(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if not API_KEY:
-        print("PERINGATAN: PANGGIL_KEY kosong — /v1/* akan ditolak 500", file=sys.stderr)
+        log.warning("PERINGATAN: PANGGIL_KEY kosong — /v1/* akan ditolak 500")
     if not CLIENT_KEYS:
-        print("PERINGATAN: CLIENT_KEYS kosong — /v1/* akan ditolak 401", file=sys.stderr)
+        log.warning("PERINGATAN: CLIENT_KEYS kosong — /v1/* akan ditolak 401")
     ThreadingHTTPServer(("0.0.0.0", PORT), Relay).serve_forever()
