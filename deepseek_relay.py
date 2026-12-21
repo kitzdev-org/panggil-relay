@@ -104,6 +104,8 @@ class Relay(BaseHTTPRequestHandler):
             body_obj["model"] = default_model
         # Re‑encode; keep other fields untouched.
         raw_body = json.dumps(body_obj).encode()
+        # Debug forward payload
+        print(f"[DEBUG_FORWARD] method={method} json_keys={list(body_obj.keys())} model={body_obj.get('model','<none>')}", file=sys.stderr, flush=True)
         req = Request(url, data=raw_body or None, method=method, headers=upstream_headers(self.headers))
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
