@@ -61,7 +61,8 @@ def upstream_headers(incoming):
     if API_KEY:
         h["Authorization"] = f"Bearer {API_KEY}"
     h.setdefault("Accept", "*/*")
-    h["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    h.setdefault("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+    h.setdefault("Content-Type", "application/json")
     return h
 
 class Relay(BaseHTTPRequestHandler):
