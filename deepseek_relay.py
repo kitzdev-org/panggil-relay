@@ -91,10 +91,14 @@ class Relay(BaseHTTPRequestHandler):
             return
         t0 = time.monotonic()
         url = UPSTREAM.rstrip("/") + path
+        def _snip(b):
+            s = b.decode("utf-8", errors="replace")
+            return s if len(s) <= 1600 else f"{s[:800]}...{s[-800:]}"
+
         accepted_body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         print(
             f"[DEBUG_ACCEPTED] method={method} path={path} cl={self.headers.get('Content-Length')} "
-            f"len={len(accepted_body)} body={accepted_body[:2000].decode('utf-8', errors='replace')}",
+            f"len={len(accepted_body)} body={_snip(accepted_body)}",
             file=sys.stderr, flush=True,
         )
         raw_body = accepted_body
@@ -104,14 +108,21 @@ class Relay(BaseHTTPRequestHandler):
             except Exception:
                 body_obj = None
             if isinstance(body_obj, dict):
-                has_thinking = body_obj.get("thinking") is not None
+                # panggil.net rejects "thinking" with 400 unsupported_parameter; consume it for model routing
+                thinking_val = body_obj.pop("thinking", None)
+                reasoning_effort = body_obj.get("reasoning_effort")
+                has_thinking = (
+                    (isinstance(thinking_val, dict) and thinking_val.get("type") not in ("disabled", "none", False))
+                    or (not isinstance(thinking_val, dict) and bool(thinking_val))
+                    or (bool(reasoning_effort) and reasoning_effort != "none")
+                )
                 if "model" not in body_obj or body_obj["model"] not in self.SUPPORTED_MODELS:
                     default_model = "deepseek-v4.1-flash-1214-thinking" if has_thinking else "deepseek-v4.1-flash-1214"
                     body_obj["model"] = default_model
-                raw_body = json.dumps(body_obj).encode()
+                raw_body = json.dumps(body_obj, ensure_ascii=False).encode()
         print(
             f"[DEBUG_SENT] method={method} path={path} len={len(raw_body)} "
-            f"body={raw_body[:2000].decode('utf-8', errors='replace')}",
+            f"body={_snip(raw_body)}",
             file=sys.stderr, flush=True,
         )
         req = Request(url, data=raw_body or None, method=method, headers=upstream_headers(self.headers))
