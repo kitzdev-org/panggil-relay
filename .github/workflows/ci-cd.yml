@@ -44,8 +44,8 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            ${{ env.REGISTRY_IMAGE }}:${{ github.sha }}
-            ${{ env.REGISTRY_IMAGE }}:latest
+            ${{ env.REGISTRY_HOST }}/${{ env.REGISTRY_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY_HOST }}/${{ env.REGISTRY_IMAGE }}:latest
 
   deploy:
     needs: publish
