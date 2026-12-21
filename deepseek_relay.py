@@ -262,6 +262,9 @@ class Relay(BaseHTTPRequestHandler):
             return
         if path_only.startswith("/v1"):
             if not self._check_client_key():
+                print(
+                    f"[LATENCY] GET {path_only} status=401 unauthorized",
+                    file=sys.stderr, flush=True)
                 return
             self._forward("GET", self.path)
         else:
@@ -274,6 +277,9 @@ class Relay(BaseHTTPRequestHandler):
             return
         if path_only.startswith("/v1"):
             if not self._check_client_key():
+                print(
+                    f"[LATENCY] POST {path_only} status=401 unauthorized",
+                    file=sys.stderr, flush=True)
                 return
             self._forward("POST", self.path)
         else:
