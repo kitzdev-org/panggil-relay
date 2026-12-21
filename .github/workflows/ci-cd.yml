@@ -15,8 +15,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY_HOST: https://registry.kitzdev.com
+  REGISTRY_HOST: registry-itb5uurzffpenq52oxeoctp5.kitzdev.com
   REGISTRY_IMAGE: kitzdev-org/panggil-net-relay
+  SERVICE_USER_REGISTRY: ${{ secrets.SERVICE_USER_REGISTRY }}
+  SERVICE_PASSWORD_REGISTRY: ${{ secrets.SERVICE_PASSWORD_REGISTRY }}
   COOLIFY_URL: https://coolify.kitzdev.com
   COOLIFY_APPLICATION_UUID: uqdqp6aw9lsgqf7vbijmx7d3
   HEALTH_URL: https://panggil-net-relay.kitzdev.com/healthz
@@ -32,8 +34,8 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY_HOST }}
-          username: ${{ env.SERVICE_USER_REGISTRY }}
-          password: ${{ env.SERVICE_PASSWORD_REGISTRY }}
+          username: ${{ secrets.SERVICE_USER_REGISTRY }}
+          password: ${{ secrets.SERVICE_PASSWORD_REGISTRY }}
 
       - name: Build and push image
         uses: docker/build-push-action@v6
