@@ -83,6 +83,8 @@ class Relay(BaseHTTPRequestHandler):
         self._json(401, {"error": "client key tidak valid"})
         return False
 
+    SUPPORTED_MODELS = {"deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214-thinking"}
+
     def _forward(self, method, path):
         if not API_KEY:
             self._json(500, {"error": "PANGGIL_KEY belum diatur di server relay"})
@@ -90,25 +92,18 @@ class Relay(BaseHTTPRequestHandler):
         t0 = time.monotonic()
         url = UPSTREAM.rstrip("/") + path
         raw_body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        # Inject default model if missing; respect thinking level if present
-        if b'"model"' not in raw_body.lower():
-            # Try minimal JSON parse to check for "thinking" key
-            has_thinking = False
-            try:
-                body_json = json.loads(raw_body)
-                has_thinking = "thinking" in body_json
-            except Exception:
-                # Fall back to string search if not valid JSON
-                has_thinking = b'"thinking"' in raw_body.lower()
-            # Choose default model based on thinking presence
+        # Parse and normalise the JSON payload so that panggil.net always receives a supported model.
+        try:
+            body_obj = json.loads(raw_body)
+        except Exception:
+            body_obj = {}
+        # Ensure a supported model is present; pick default based on thinking hint.
+        has_thinking = body_obj.get("thinking") is not None
+        if "model" not in body_obj or body_obj["model"] not in SUPPORTED_MODELS:
             default_model = "deepseek-v4.1-flash-1214-thinking" if has_thinking else "deepseek-v4.1-flash-1214"
-            # Re‑build JSON payload with the default model appended
-            try:
-                body_obj = json.loads(raw_body)
-            except Exception:
-                body_obj = {}
             body_obj["model"] = default_model
-            raw_body = json.dumps(body_obj).encode()
+        # Re‑encode; keep other fields untouched.
+        raw_body = json.dumps(body_obj).encode()
         req = Request(url, data=raw_body or None, method=method, headers=upstream_headers(self.headers))
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
