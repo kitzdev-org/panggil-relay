@@ -115,8 +115,11 @@ class Relay(BaseHTTPRequestHandler):
             try:
                 conn = sqlite3.connect(DB_PATH)
                 cur = conn.cursor()
-                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?)",
                             (time.time(), method, path, up_ms, relay_ms, total_ms))
+                conn.commit()
+                # Keep only last 50 rows
+                conn.execute("DELETE FROM requests ORDER BY id ASC LIMIT (SELECT count(*) - 50 FROM requests)")
                 conn.commit()
                 conn.close()
             except Exception:
@@ -141,8 +144,11 @@ class Relay(BaseHTTPRequestHandler):
             try:
                 conn = sqlite3.connect(DB_PATH)
                 cur = conn.cursor()
-                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                cur.execute("INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms) VALUES (?, ?, ?, ?, ?)",
                             (time.time(), method, path, up_ms, relay_ms, total_ms))
+                conn.commit()
+                # Keep only last 50 rows
+                conn.execute("DELETE FROM requests ORDER BY id ASC LIMIT (SELECT count(*) - 50 FROM requests)")
                 conn.commit()
                 conn.close()
             except Exception:
@@ -226,7 +232,8 @@ class Relay(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
 
     def log_message(self, fmt, *args):
-        sys.stderr.write("%s - - [%s] %s\n" % (self.address_string(), self.log_date_time_string(), fmt % args))
+        # Suppressed: use [LATENCY] stderr lines instead
+        pass
 
 if __name__ == "__main__":
     if not API_KEY:
