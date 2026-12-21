@@ -55,7 +55,7 @@ def upstream_headers(incoming):
     h = {}
     for k, v in incoming.items():
         kl = k.lower()
-        if kl in HOP_BY_HOP or kl == "host":
+        if kl in HOP_BY_HOP or kl in ("host", "content-length"):
             continue
         h[k] = v
     if API_KEY:
@@ -91,21 +91,29 @@ class Relay(BaseHTTPRequestHandler):
             return
         t0 = time.monotonic()
         url = UPSTREAM.rstrip("/") + path
-        raw_body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        # Parse and normalise the JSON payload so that panggil.net always receives a supported model.
-        try:
-            body_obj = json.loads(raw_body)
-        except Exception:
-            body_obj = {}
-        # Ensure a supported model is present; pick default based on thinking hint.
-        has_thinking = body_obj.get("thinking") is not None
-        if "model" not in body_obj or body_obj["model"] not in self.SUPPORTED_MODELS:
-            default_model = "deepseek-v4.1-flash-1214-thinking" if has_thinking else "deepseek-v4.1-flash-1214"
-            body_obj["model"] = default_model
-        # Re‑encode; keep other fields untouched.
-        raw_body = json.dumps(body_obj).encode()
-        # Debug forward payload
-        print(f"[DEBUG_FORWARD] method={method} json_keys={list(body_obj.keys())} model={body_obj.get('model','<none>')}", file=sys.stderr, flush=True)
+        accepted_body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        print(
+            f"[DEBUG_ACCEPTED] method={method} path={path} cl={self.headers.get('Content-Length')} "
+            f"len={len(accepted_body)} body={accepted_body[:2000].decode('utf-8', errors='replace')}",
+            file=sys.stderr, flush=True,
+        )
+        raw_body = accepted_body
+        if accepted_body:
+            try:
+                body_obj = json.loads(accepted_body)
+            except Exception:
+                body_obj = None
+            if isinstance(body_obj, dict):
+                has_thinking = body_obj.get("thinking") is not None
+                if "model" not in body_obj or body_obj["model"] not in self.SUPPORTED_MODELS:
+                    default_model = "deepseek-v4.1-flash-1214-thinking" if has_thinking else "deepseek-v4.1-flash-1214"
+                    body_obj["model"] = default_model
+                raw_body = json.dumps(body_obj).encode()
+        print(
+            f"[DEBUG_SENT] method={method} path={path} len={len(raw_body)} "
+            f"body={raw_body[:2000].decode('utf-8', errors='replace')}",
+            file=sys.stderr, flush=True,
+        )
         req = Request(url, data=raw_body or None, method=method, headers=upstream_headers(self.headers))
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
