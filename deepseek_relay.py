@@ -125,9 +125,12 @@ class Relay(BaseHTTPRequestHandler):
                 conn = sqlite3.connect(DB_PATH)
                 cur = conn.cursor()
                 cur.execute(
-                    "INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms, client_key) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (time.time(), method, path, up_ms, relay_ms, total_ms, getattr(self, 'client_key', None))
+                    "INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms, client_key, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (time.time(), method, path, up_ms, relay_ms, total_ms, getattr(self, 'client_key', None), resp.status)
                 )
+                conn.commit()
+                # Keep only last 50 rows
+                conn.execute("DELETE FROM requests ORDER BY id ASC LIMIT (SELECT count(*) - 50 FROM requests)")
                 conn.commit()
                 conn.close()
             except Exception:
