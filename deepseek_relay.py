@@ -89,7 +89,15 @@ class Relay(BaseHTTPRequestHandler):
             return
         t0 = time.monotonic()
         url = UPSTREAM.rstrip("/") + path
-        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        raw_body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        # Inject default model if missing, so upstream always receives a model
+        try:
+            data = json.loads(raw_body)
+        except Exception:
+            data = {}
+        if "model" not in data:
+            data["model"] = "deepseek-v4.1-flash-1214"
+        body = json.dumps(data).encode()
         req = Request(url, data=body or None, method=method, headers=upstream_headers(self.headers))
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
