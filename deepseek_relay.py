@@ -99,7 +99,7 @@ class Relay(BaseHTTPRequestHandler):
             body_obj = {}
         # Ensure a supported model is present; pick default based on thinking hint.
         has_thinking = body_obj.get("thinking") is not None
-        if "model" not in body_obj or body_obj["model"] not in SUPPORTED_MODELS:
+        if "model" not in body_obj or body_obj["model"] not in self.SUPPORTED_MODELS:
             default_model = "deepseek-v4.1-flash-1214-thinking" if has_thinking else "deepseek-v4.1-flash-1214"
             body_obj["model"] = default_model
         # Re‑encode; keep other fields untouched.
