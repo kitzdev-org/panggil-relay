@@ -108,6 +108,18 @@ class Relay(BaseHTTPRequestHandler):
             up_ms = (time.monotonic() - t_up_start) * 1000
             total_ms = (time.monotonic() - t0) * 1000
             relay_ms = total_ms - up_ms
+            # Insert into latency DB (best‑effort)
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                cur = conn.cursor()
+                cur.execute(
+                    "INSERT INTO requests (timestamp, method, path, upstream_latency_ms, relay_latency_ms, total_latency_ms, client_key) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (time.time(), method, path, up_ms, relay_ms, total_ms, getattr(self, 'client_key', None))
+                )
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
             self.send_response(resp.status)
             for k, v in resp.headers.items():
                 if k.lower() not in HOP_BY_HOP and k.lower() != "content-length":
