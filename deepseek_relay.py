@@ -161,6 +161,13 @@ class Relay(BaseHTTPRequestHandler):
             return
         except HTTPError as e:
             data = e.read()
+            # Log upstream error body for debugging 400s
+            try:
+                err_snippet = data[:500].decode('utf-8', errors='ignore')
+            except Exception:
+                err_snippet = str(data[:200])
+            print(f"[UPSTREAM_ERROR] {method} {path} status={e.code} body={err_snippet}", file=sys.stderr, flush=True)
+
             up_ms = (time.monotonic() - t_up_start) * 1000
             total_ms = (time.monotonic() - t0) * 1000
             relay_ms = total_ms - up_ms
